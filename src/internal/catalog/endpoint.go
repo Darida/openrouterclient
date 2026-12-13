@@ -1,6 +1,9 @@
 package catalog
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 // endpointEntry is the part of one /api/v1/models/{id}/endpoints item this
 // package reads.
@@ -44,12 +47,25 @@ type Price struct {
 	Request    float64
 }
 
-// PriceOverride replaces some of an endpoint's prices for requests whose
-// prompt holds at least MinPromptTokens tokens.
+// PriceOverride replaces some of an endpoint's prices for requests that meet
+// every condition it sets: a prompt of at least MinPromptTokens tokens, sent
+// within Window, on one of Days. It sets at least one.
 type PriceOverride struct {
 	MinPromptTokens int
+	// nil applies at any time of day.
+	Window *TimeWindow
+	// nil applies on every day; otherwise the UTC weekdays it applies on.
+	Days []time.Weekday
 	// nil keeps the price it would otherwise have.
 	Prompt     *float64
 	Completion *float64
 	Request    *float64
+}
+
+// TimeWindow is a span of the UTC day, in minutes since midnight, from Start
+// up to but not including End. End is in 1–1440 and differs from Start; an End
+// below Start wraps past midnight.
+type TimeWindow struct {
+	Start int
+	End   int
 }

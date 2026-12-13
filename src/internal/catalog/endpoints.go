@@ -8,9 +8,18 @@ import (
 	"time"
 )
 
-// Override keys that make a price depend on the time of day, which pricing a
-// request ahead of time can't honor.
-var timeWindowOverrideKeys = []string{"utc_start", "utc_end", "utc_days"}
+// Override keys that are conditions rather than prices.
+const (
+	minPromptTokensKey = "min_prompt_tokens"
+	utcStartKey        = "utc_start"
+	utcEndKey          = "utc_end"
+	utcDaysKey         = "utc_days"
+)
+
+var weekdaysByName = map[string]time.Weekday{
+	"sunday": time.Sunday, "monday": time.Monday, "tuesday": time.Tuesday, "wednesday": time.Wednesday,
+	"thursday": time.Thursday, "friday": time.Friday, "saturday": time.Saturday,
+}
 
 // endpointsCache holds each model's endpoints, fetched at most once per
 // cacheTTL; it is keyed by model ID.
@@ -118,24 +127,37 @@ func basePrice(raw endpointEntry) (Price, string) {
 	return price, ""
 }
 
-// priceOverride reads min_prompt_tokens as the only condition; every other key
-// is a price, of which only prompt, completion, and request are kept.
+// priceOverride reads min_prompt_tokens, utc_start with utc_end, and
+// utc_days as conditions, at least one of them set; every other key is a
+// price, of which only prompt, completion, and request are kept.
 func priceOverride(raw map[string]json.RawMessage) (PriceOverride, string) {
-	for _, key := range timeWindowOverrideKeys {
-		if _, ok := raw[key]; ok {
-			return PriceOverride{}, fmt.Sprintf("has a price override limited by %s, which can't be priced ahead of time", key)
+	var override PriceOverride
+	_, hasMin := raw[minPromptTokensKey]
+	if hasMin {
+		if err := json.Unmarshal(raw[minPromptTokensKey], &override.MinPromptTokens); err != nil || override.MinPromptTokens < 0 {
+			return PriceOverride{}, fmt.Sprintf("has a price override with invalid min_prompt_tokens %s", raw[minPromptTokensKey])
 		}
 	}
-	minRaw, ok := raw["min_prompt_tokens"]
-	if !ok {
-		return PriceOverride{}, "has a price override without min_prompt_tokens"
+	window, problem := timeWindow(raw)
+	if problem != "" {
+		return PriceOverride{}, problem
 	}
-	var override PriceOverride
-	if err := json.Unmarshal(minRaw, &override.MinPromptTokens); err != nil || override.MinPromptTokens < 0 {
-		return PriceOverride{}, fmt.Sprintf("has a price override with invalid min_prompt_tokens %s", minRaw)
+	override.Window = window
+	days, problem := weekdays(raw)
+	if problem != "" {
+		return PriceOverride{}, problem
+	}
+	override.Days = days
+	if !hasMin && window == nil && days == nil {
+		return PriceOverride{}, "has a price override without min_prompt_tokens, utc_start, or utc_days"
+	}
+	// Which day's rule covers the hours past midnight is unknown.
+	if window != nil && days != nil && window.End < window.Start {
+		return PriceOverride{}, "has a price override with utc_days and a window wrapping past midnight"
 	}
 	for key, value := range raw {
-		if key == "min_prompt_tokens" {
+		switch key {
+		case minPromptTokensKey, utcStartKey, utcEndKey, utcDaysKey:
 			continue
 		}
 		var text string
@@ -156,6 +178,64 @@ func priceOverride(raw map[string]json.RawMessage) (PriceOverride, string) {
 		}
 	}
 	return override, ""
+}
+
+// timeWindow reads utc_start and utc_end, both HHMM integers and set together,
+// with an end of 0 meaning midnight at the end of the day.
+func timeWindow(raw map[string]json.RawMessage) (*TimeWindow, string) {
+	startRaw, hasStart := raw[utcStartKey]
+	endRaw, hasEnd := raw[utcEndKey]
+	if !hasStart && !hasEnd {
+		return nil, ""
+	}
+	if hasStart != hasEnd {
+		return nil, "has a price override with only one of utc_start and utc_end"
+	}
+	start, ok := minuteOfDay(startRaw)
+	if !ok {
+		return nil, fmt.Sprintf("has a price override with invalid utc_start %s", startRaw)
+	}
+	end, ok := minuteOfDay(endRaw)
+	if !ok {
+		return nil, fmt.Sprintf("has a price override with invalid utc_end %s", endRaw)
+	}
+	if end == 0 {
+		end = 24 * 60
+	}
+	if start == end {
+		return nil, fmt.Sprintf("has a price override with utc_start %s equal to utc_end %s", startRaw, endRaw)
+	}
+	return &TimeWindow{Start: start, End: end}, ""
+}
+
+func minuteOfDay(raw json.RawMessage) (int, bool) {
+	var hhmm int
+	if err := json.Unmarshal(raw, &hhmm); err != nil {
+		return 0, false
+	}
+	hour, minute := hhmm/100, hhmm%100
+	return hour*60 + minute, hhmm >= 0 && hour < 24 && minute < 60
+}
+
+// weekdays reads utc_days, a non-empty list of lowercase English day names.
+func weekdays(raw map[string]json.RawMessage) ([]time.Weekday, string) {
+	daysRaw, ok := raw[utcDaysKey]
+	if !ok {
+		return nil, ""
+	}
+	var names []string
+	if err := json.Unmarshal(daysRaw, &names); err != nil || len(names) == 0 {
+		return nil, fmt.Sprintf("has a price override with invalid utc_days %s", daysRaw)
+	}
+	days := make([]time.Weekday, len(names))
+	for i, name := range names {
+		day, ok := weekdaysByName[name]
+		if !ok {
+			return nil, fmt.Sprintf("has a price override with unknown utc_days entry %q", name)
+		}
+		days[i] = day
+	}
+	return days, ""
 }
 
 func parsePrice(raw string) (float64, bool) {
