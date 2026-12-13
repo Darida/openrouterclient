@@ -104,4 +104,17 @@ type ProviderRequest struct {
 	// The output tokens to price, as MaxOutputTokens would be. Must be
 	// positive.
 	OutputTokens int
+	// Provider slugs never picked, such as "makora": an endpoint is skipped
+	// when its tag equals one or starts with it plus "/". Optional; entries
+	// must be non-empty.
+	Denied []string
+	// Replaces the fixed chat price caps when picking. nil keeps them.
+	MaxPrice *ProviderPriceCap
+}
+
+// ProviderPriceCap caps an endpoint's list prices, in USD per 1M tokens.
+// Both must be positive.
+type ProviderPriceCap struct {
+	PromptUSDPerMillion     float64
+	CompletionUSDPerMillion float64
 }
