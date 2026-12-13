@@ -3,6 +3,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -17,6 +18,9 @@ import (
 // chat request of req's size, reading only OpenRouter's public listings.
 func (e *Engine) PickProvider(ctx context.Context, req model.ProviderRequest) (model.ProviderChoice, error) {
 	choice, err := e.pickProvider(req)
+	if noProvider, ok := errors.AsType[*model.NoProviderError](err); ok {
+		return choice, noProvider
+	}
 	return choice, publicError(ctx, nil, err)
 }
 
@@ -63,27 +67,27 @@ func (e *Engine) pickProvider(req model.ProviderRequest) (model.ProviderChoice, 
 
 // servableEndpoints keeps, step by step, the endpoints whose provider isn't
 // denied, that support every parameter a chat request sends, fit its tokens,
-// and price within req's caps, and errors naming the first step that leaves
-// none. It runs on every call, so req's settings never wait on the cache.
+// and price within req's caps, and returns a *model.NoProviderError naming
+// the first step that leaves none. It runs on every call, so req's settings never wait on the cache.
 func servableEndpoints(req model.ProviderRequest, endpoints []catalog.Endpoint) ([]pricedEndpoint, error) {
 	if len(endpoints) == 0 {
-		return nil, fmt.Errorf("engine: OpenRouter lists no endpoint for %q", req.Model)
+		return nil, &model.NoProviderError{Model: req.Model, Step: model.ProviderStepNoneListed, Reason: "OpenRouter lists no endpoint"}
 	}
 	allowed := slices.DeleteFunc(slices.Clone(endpoints), func(ep catalog.Endpoint) bool {
 		return isDenied(ep.Tag, req.Denied)
 	})
 	if len(allowed) == 0 {
-		return nil, fmt.Errorf("engine: every endpoint of %q is from a denied provider %v", req.Model, req.Denied)
+		return nil, &model.NoProviderError{Model: req.Model, Step: model.ProviderStepDenied, Reason: fmt.Sprintf("every endpoint is from a denied provider %v", req.Denied)}
 	}
 	supporting := slices.DeleteFunc(allowed, func(ep catalog.Endpoint) bool {
 		return !supportsAll(ep, chat.RequiredParameters)
 	})
 	if len(supporting) == 0 {
-		return nil, fmt.Errorf("engine: no endpoint of %q supports all of %v", req.Model, chat.RequiredParameters)
+		return nil, &model.NoProviderError{Model: req.Model, Step: model.ProviderStepUnsupported, Reason: fmt.Sprintf("no endpoint supports all of %v", chat.RequiredParameters)}
 	}
 	fitting := slices.DeleteFunc(supporting, func(ep catalog.Endpoint) bool { return !fits(ep, req) })
 	if len(fitting) == 0 {
-		return nil, fmt.Errorf("engine: no endpoint of %q has room for %d prompt + %d output tokens", req.Model, req.InputTokens, req.OutputTokens)
+		return nil, &model.NoProviderError{Model: req.Model, Step: model.ProviderStepNoRoom, Reason: fmt.Sprintf("no endpoint has room for %d prompt + %d output tokens", req.InputTokens, req.OutputTokens)}
 	}
 	maxPrice := priceCap(req)
 	var capped []pricedEndpoint
@@ -95,7 +99,7 @@ func servableEndpoints(req model.ProviderRequest, endpoints []catalog.Endpoint) 
 		capped = append(capped, pricedEndpoint{endpoint: ep, price: price, costUSD: cost.EndpointEstimate(price, req.InputTokens, req.OutputTokens)})
 	}
 	if len(capped) == 0 {
-		return nil, fmt.Errorf("engine: every endpoint of %q able to serve the request is priced above $%g / $%g per 1M prompt / completion tokens", req.Model, maxPrice.PromptUSDPerMillion, maxPrice.CompletionUSDPerMillion)
+		return nil, &model.NoProviderError{Model: req.Model, Step: model.ProviderStepPriceCap, Reason: fmt.Sprintf("every endpoint able to serve the request is priced above $%g / $%g per 1M prompt / completion tokens", maxPrice.PromptUSDPerMillion, maxPrice.CompletionUSDPerMillion)}
 	}
 	return capped, nil
 }

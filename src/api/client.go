@@ -33,10 +33,13 @@ type Client interface {
 	// random from the cheapest models.
 	Estimate(ctx context.Context, req model.EstimateRequest) (model.Estimate, error)
 	// PickProvider returns the cheapest provider endpoint of req.Model that
-	// supports structured output, fits req's token counts, and is priced
-	// within the chat price caps. It reads only OpenRouter's public model
-	// listings, ignores history, and always picks the same endpoint for the
-	// same listing.
+	// isn't from a provider in req.Denied, supports structured output, fits
+	// req's token counts, and is priced within req.MaxPrice, or the chat price
+	// caps when it is nil. It reads only OpenRouter's public model listings,
+	// ignores history, and always picks the same endpoint for the same
+	// listing. When the model is listed but no endpoint passes, it returns a
+	// *model.NoProviderError naming the step that left none; any other
+	// failure is a *model.UnexpectedError or ctx's error.
 	PickProvider(ctx context.Context, req model.ProviderRequest) (model.ProviderChoice, error)
 	// Rate records a manual high/medium/low rating of a generation's or a
 	// review's GenerationID in history. Rating a review low also clears the

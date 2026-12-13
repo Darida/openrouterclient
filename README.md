@@ -127,7 +127,12 @@ model) and keeps the endpoints that:
    completion tokens, or the chat price caps (Model selection, above) when
    it isn't set. `MaxPrice` may be above those caps.
 
-Each step that leaves no endpoint is an error naming it. Every step runs on
+A step that leaves no endpoint, or a listing with none, returns a
+`*model.NoProviderError` whose `Step` names it (`ProviderStepNoneListed`,
+`ProviderStepDenied`, `ProviderStepUnsupported`, `ProviderStepNoRoom`,
+`ProviderStepPriceCap`). It says the model can't serve this request, not
+that OpenRouter failed, so a caller may skip the model; branch on the type
+and `Step`, never the message. Every step runs on
 each call, after the cached listing is read, so a change to `Denied` or
 `MaxPrice` applies to the next call without waiting for the cache to expire.
 An empty `Denied` entry, or a `MaxPrice` whose prompt or completion price
@@ -154,7 +159,8 @@ The repo root holds only module and tooling files (`go.mod`, `git/`,
 
 - `src/model/` holds data types only, with no logic: the request and
   response types, `ModelSelection`, `ReviewVerdict`, `Quality`, and the
-  error types `AttemptsExhaustedError` and `UnexpectedError`.
+  error types `AttemptsExhaustedError`, `UnexpectedError`, and
+  `NoProviderError`.
 - `src/api/` holds the client contract: `Client`, `Config`, the `History`
   and `Replies` choices, and a thin `New` that wires up `src/internal/`.
 - `src/internal/` holds all behavior, split into these packages:
@@ -349,6 +355,9 @@ This library never falls back and never swallows a failure.
   `ReviewRequest.Content` that isn't JSON), and an unreadable or malformed
   history file. A failure while recording a won
   race's stragglers in the background is returned by `Client.Close`.
+- `PickProvider` returns `*NoProviderError` when the model is listed but
+  no endpoint can serve the request (see Provider selection), and otherwise
+  fails like the calls above: `*UnexpectedError` or `ctx.Err()`.
 - `New` returns an error for any missing `Config` field or a
   non-positive `Timeout`. Every field is required and none has a default; `History` and `Replies` each name their
   choice explicitly, local or disabled.

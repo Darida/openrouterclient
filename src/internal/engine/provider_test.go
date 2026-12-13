@@ -105,7 +105,7 @@ func TestEnginePickProvider_whenModelNotInCatalog_thenReturnsUnexpectedError(t *
 	}
 }
 
-func TestEnginePickProvider_whenNoEndpointListed_thenReturnsUnexpectedError(t *testing.T) {
+func TestEnginePickProvider_whenNoEndpointListed_thenReturnsNoProviderAtNoneListed(t *testing.T) {
 	// Arrange
 	engine := newProviderEngine(t, map[string]string{"cheap/model": `{"data":{"endpoints":[]}}`})
 
@@ -113,13 +113,27 @@ func TestEnginePickProvider_whenNoEndpointListed_thenReturnsUnexpectedError(t *t
 	_, err := engine.PickProvider(context.Background(), providerRequest)
 
 	// Assert
-	var unexpected *model.UnexpectedError
-	if !errors.As(err, &unexpected) {
-		t.Fatalf("err=%v; want *model.UnexpectedError", err)
+	if noProvider, ok := errors.AsType[*model.NoProviderError](err); !ok || noProvider.Step != model.ProviderStepNoneListed {
+		t.Fatalf("err=%v; want *model.NoProviderError at ProviderStepNoneListed", err)
 	}
 }
 
-func TestEnginePickProvider_whenNoEndpointFitsOutput_thenReturnsUnexpectedError(t *testing.T) {
+func TestEnginePickProvider_whenNoEndpointSupportsChatParameters_thenReturnsNoProviderAtUnsupported(t *testing.T) {
+	// Arrange
+	engine := newProviderEngine(t, map[string]string{"cheap/model": `{"data":{"endpoints":[
+		{"tag":"a/no-schema","provider_name":"A","context_length":100000,"supported_parameters":["response_format","max_tokens"],"pricing":{"prompt":"0.00000001","completion":"0.00000001"}}
+	]}}`})
+
+	// Act
+	_, err := engine.PickProvider(context.Background(), providerRequest)
+
+	// Assert
+	if noProvider, ok := errors.AsType[*model.NoProviderError](err); !ok || noProvider.Step != model.ProviderStepUnsupported {
+		t.Fatalf("err=%v; want *model.NoProviderError at ProviderStepUnsupported", err)
+	}
+}
+
+func TestEnginePickProvider_whenNoEndpointFitsOutput_thenReturnsNoProviderAtNoRoom(t *testing.T) {
 	// Arrange
 	engine := newProviderEngine(t, map[string]string{"cheap/model": cheapModelEndpoints})
 	huge := providerRequest
@@ -129,9 +143,8 @@ func TestEnginePickProvider_whenNoEndpointFitsOutput_thenReturnsUnexpectedError(
 	_, err := engine.PickProvider(context.Background(), huge)
 
 	// Assert
-	var unexpected *model.UnexpectedError
-	if !errors.As(err, &unexpected) {
-		t.Fatalf("err=%v; want *model.UnexpectedError", err)
+	if noProvider, ok := errors.AsType[*model.NoProviderError](err); !ok || noProvider.Step != model.ProviderStepNoRoom {
+		t.Fatalf("err=%v; want *model.NoProviderError at ProviderStepNoRoom", err)
 	}
 }
 
@@ -214,7 +227,7 @@ func TestEnginePickProvider_whenDeniedChangesBetweenCalls_thenNextCallUsesTheNew
 	}
 }
 
-func TestEnginePickProvider_whenEveryProviderDenied_thenReturnsUnexpectedError(t *testing.T) {
+func TestEnginePickProvider_whenEveryProviderDenied_thenReturnsNoProviderAtDenied(t *testing.T) {
 	// Arrange
 	engine := newProviderEngine(t, map[string]string{"cheap/model": cheapModelEndpoints})
 	req := providerRequest
@@ -224,9 +237,8 @@ func TestEnginePickProvider_whenEveryProviderDenied_thenReturnsUnexpectedError(t
 	_, err := engine.PickProvider(context.Background(), req)
 
 	// Assert
-	var unexpected *model.UnexpectedError
-	if !errors.As(err, &unexpected) {
-		t.Fatalf("err=%v; want *model.UnexpectedError", err)
+	if noProvider, ok := errors.AsType[*model.NoProviderError](err); !ok || noProvider.Step != model.ProviderStepDenied {
+		t.Fatalf("err=%v; want *model.NoProviderError at ProviderStepDenied", err)
 	}
 }
 
@@ -261,7 +273,7 @@ func TestEnginePickProvider_whenMaxPriceBelowCheapest_thenPicksTheCheapestUnderI
 	}
 }
 
-func TestEnginePickProvider_whenMaxPriceBelowEveryEndpoint_thenReturnsUnexpectedError(t *testing.T) {
+func TestEnginePickProvider_whenMaxPriceBelowEveryEndpoint_thenReturnsNoProviderAtPriceCap(t *testing.T) {
 	// Arrange
 	engine := newProviderEngine(t, map[string]string{"cheap/model": cheapModelEndpoints})
 	req := providerRequest
@@ -271,9 +283,8 @@ func TestEnginePickProvider_whenMaxPriceBelowEveryEndpoint_thenReturnsUnexpected
 	_, err := engine.PickProvider(context.Background(), req)
 
 	// Assert
-	var unexpected *model.UnexpectedError
-	if !errors.As(err, &unexpected) {
-		t.Fatalf("err=%v; want *model.UnexpectedError", err)
+	if noProvider, ok := errors.AsType[*model.NoProviderError](err); !ok || noProvider.Step != model.ProviderStepPriceCap {
+		t.Fatalf("err=%v; want *model.NoProviderError at ProviderStepPriceCap", err)
 	}
 }
 
