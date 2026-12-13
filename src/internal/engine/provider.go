@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Darida/openrouterclient/src/internal/catalog"
 	"github.com/Darida/openrouterclient/src/internal/chat"
@@ -45,7 +46,7 @@ func (e *Engine) pickProvider(req model.ProviderRequest) (model.ProviderChoice, 
 	if err != nil {
 		return model.ProviderChoice{}, err
 	}
-	servable, err := servableEndpoints(req, endpoints)
+	servable, err := servableEndpoints(req, endpoints, e.now())
 	if err != nil {
 		return model.ProviderChoice{}, err
 	}
@@ -68,8 +69,9 @@ func (e *Engine) pickProvider(req model.ProviderRequest) (model.ProviderChoice, 
 // servableEndpoints keeps, step by step, the endpoints whose provider isn't
 // denied, that support every parameter a chat request sends, fit its tokens,
 // and price within req's caps, and returns a *model.NoProviderError naming
-// the first step that leaves none. It runs on every call, so req's settings never wait on the cache.
-func servableEndpoints(req model.ProviderRequest, endpoints []catalog.Endpoint) ([]pricedEndpoint, error) {
+// the first step that leaves none. It runs on every call, so req's settings
+// never wait on the cache, and prices each endpoint as of at.
+func servableEndpoints(req model.ProviderRequest, endpoints []catalog.Endpoint, at time.Time) ([]pricedEndpoint, error) {
 	if len(endpoints) == 0 {
 		return nil, &model.NoProviderError{Model: req.Model, Step: model.ProviderStepNoneListed, Reason: "OpenRouter lists no endpoint"}
 	}
@@ -92,7 +94,7 @@ func servableEndpoints(req model.ProviderRequest, endpoints []catalog.Endpoint) 
 	maxPrice := priceCap(req)
 	var capped []pricedEndpoint
 	for _, ep := range fitting {
-		price := cost.EndpointPrice(ep, req.InputTokens)
+		price := cost.EndpointPrice(ep, req.InputTokens, at)
 		if price.Prompt*1e6 > maxPrice.PromptUSDPerMillion || price.Completion*1e6 > maxPrice.CompletionUSDPerMillion {
 			continue
 		}

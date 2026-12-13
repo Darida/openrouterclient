@@ -138,9 +138,15 @@ each call, after the cached listing is read, so a change to `Denied` or
 An empty `Denied` entry, or a `MaxPrice` whose prompt or completion price
 isn't positive, is an invalid request. Of the rest it
 returns the single cheapest: prompt price × `InputTokens` + completion price
-× `OutputTokens` + any per-request fee, at list prices with every
-`min_prompt_tokens` override the prompt reaches applied in order, a later
-one winning. A tie goes to the lower tag, so the same listing always yields
+× `OutputTokens` + any per-request fee, at list prices with every price
+override whose conditions the request meets applied in order, a later one
+winning. An override's conditions are any of `min_prompt_tokens`, which the
+prompt must reach, a `utc_start`–`utc_end` window (HHMM in UTC, the end
+excluded, an end of `0` meaning midnight, an end below the start wrapping
+past it), and `utc_days`, a list of UTC weekday names. Time conditions are
+checked against the current UTC time on every call, never the cached
+listing's, so the price can change from one call to the next. It is the
+price at the pick, not at a later chat request. A tie goes to the lower tag, so the same listing always yields
 the same pick. The listing's `discount` and `status` are ignored. The
 result names the endpoint's tag, the routing slug OpenRouter's
 `provider.order` and `provider.only` accept, such as `deepinfra/turbo`.
@@ -148,9 +154,10 @@ result names the endpoint's tag, the routing slug OpenRouter's
 don't pin a provider.
 
 An endpoint without a tag or context length, with a negative or
-unparseable price, or with a price override limited by time of day
-(`utc_start`, `utc_end`, `utc_days`) or lacking `min_prompt_tokens` is an
-unexpected error.
+unparseable price, or with a price override that sets no condition, sets
+only one of `utc_start` and `utc_end`, has an invalid time, an empty window,
+an unknown day name, or `utc_days` with a window that wraps past midnight,
+is an unexpected error.
 
 ## Layout
 

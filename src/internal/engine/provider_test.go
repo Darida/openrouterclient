@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/Darida/openrouterclient/src/model"
 )
@@ -317,5 +318,42 @@ func TestEnginePickProvider_whenMaxPriceCompletionZero_thenReturnsUnexpectedErro
 	var unexpected *model.UnexpectedError
 	if !errors.As(err, &unexpected) {
 		t.Fatalf("err=%v; want *model.UnexpectedError", err)
+	}
+}
+
+// p/peak undercuts q/flat except 01:00–04:00 UTC on weekdays, when it costs
+// double.
+const peakModelEndpoints = `{"data":{"endpoints":[
+	{"tag":"p/peak","provider_name":"P","context_length":100000,"supported_parameters":["structured_outputs","response_format","max_tokens"],"pricing":{"prompt":"0.0000001","completion":"0.0000001","overrides":[
+		{"utc_start":100,"utc_end":400,"utc_days":["monday","tuesday","wednesday","thursday","friday"],"prompt":"0.0000002","completion":"0.0000002"}
+	]}},
+	{"tag":"q/flat","provider_name":"Q","context_length":100000,"supported_parameters":["structured_outputs","response_format","max_tokens"],"pricing":{"prompt":"0.00000015","completion":"0.00000015"}}
+]}}`
+
+func TestEnginePickProvider_whenInsidePeakWindow_thenPricesAtTheOverride(t *testing.T) {
+	// Arrange
+	engine := newProviderEngine(t, map[string]string{"cheap/model": peakModelEndpoints})
+	engine.now = func() time.Time { return time.Date(2026, 12, 14, 2, 30, 0, 0, time.UTC) }
+
+	// Act
+	choice, err := engine.PickProvider(context.Background(), providerRequest)
+
+	// Assert
+	if err != nil || choice.Provider != "q/flat" {
+		t.Fatalf("choice=%+v, %v; want q/flat on a Monday at 02:30", choice, err)
+	}
+}
+
+func TestEnginePickProvider_whenOutsidePeakWindow_thenPricesAtTheListPrice(t *testing.T) {
+	// Arrange
+	engine := newProviderEngine(t, map[string]string{"cheap/model": peakModelEndpoints})
+	engine.now = func() time.Time { return time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC) }
+
+	// Act
+	choice, err := engine.PickProvider(context.Background(), providerRequest)
+
+	// Assert
+	if err != nil || choice.Provider != "p/peak" {
+		t.Fatalf("choice=%+v, %v; want p/peak on a Monday at 12:00", choice, err)
 	}
 }

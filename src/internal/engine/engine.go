@@ -47,6 +47,8 @@ type Engine struct {
 	history history.History
 	replies replyfile.Saver
 	logger  *slog.Logger
+	// The time PickProvider prices endpoints at; tests fix it.
+	now func() time.Time
 	// Stragglers still settling after their race was won.
 	background sync.WaitGroup
 	// What went wrong while recording stragglers, returned by Close.
@@ -66,6 +68,7 @@ func New(settings Settings, apiKey, tag string, timeout time.Duration, store his
 		history:  store,
 		replies:  replies,
 		logger:   logger,
+		now:      time.Now,
 	}
 }
 
