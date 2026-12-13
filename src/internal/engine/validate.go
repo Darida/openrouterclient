@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Darida/openrouterclient/src/internal/quality"
 	"github.com/Darida/openrouterclient/src/model"
@@ -131,6 +132,12 @@ func validateProviderRequest(req model.ProviderRequest) error {
 	}
 	if req.InputTokens <= 0 || req.OutputTokens <= 0 {
 		return fmt.Errorf("engine: InputTokens and OutputTokens must be positive, got %d and %d", req.InputTokens, req.OutputTokens)
+	}
+	if slices.Contains(req.Denied, "") {
+		return errors.New("engine: Denied must not contain an empty provider slug")
+	}
+	if maxPrice := req.MaxPrice; maxPrice != nil && !(maxPrice.PromptUSDPerMillion > 0 && maxPrice.CompletionUSDPerMillion > 0) {
+		return fmt.Errorf("engine: MaxPrice prompt and completion must be positive, got %v and %v", maxPrice.PromptUSDPerMillion, maxPrice.CompletionUSDPerMillion)
 	}
 	return nil
 }

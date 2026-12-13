@@ -150,3 +150,161 @@ func TestEnginePickProvider_whenInputTokensZero_thenReturnsUnexpectedError(t *te
 		t.Fatalf("err=%v; want *model.UnexpectedError", err)
 	}
 }
+
+func TestEnginePickProvider_whenCheapestProviderDenied_thenPicksTheCheapestLeft(t *testing.T) {
+	// Arrange
+	engine := newProviderEngine(t, map[string]string{"cheap/model": cheapModelEndpoints})
+	req := providerRequest
+	req.Denied = []string{"e"}
+
+	// Act
+	choice, err := engine.PickProvider(context.Background(), req)
+
+	// Assert
+	if err != nil || choice.Provider != "d/mid" {
+		t.Fatalf("choice=%+v, %v; want d/mid", choice, err)
+	}
+}
+
+func TestEnginePickProvider_whenDeniedSlugEqualsWholeTag_thenSkipsThatEndpoint(t *testing.T) {
+	// Arrange
+	engine := newProviderEngine(t, map[string]string{"cheap/model": cheapModelEndpoints})
+	req := providerRequest
+	req.Denied = []string{"e/cheapest"}
+
+	// Act
+	choice, err := engine.PickProvider(context.Background(), req)
+
+	// Assert
+	if err != nil || choice.Provider != "d/mid" {
+		t.Fatalf("choice=%+v, %v; want d/mid", choice, err)
+	}
+}
+
+func TestEnginePickProvider_whenDeniedSlugOnlyPrefixesTagText_thenKeepsThatEndpoint(t *testing.T) {
+	// Arrange
+	engine := newProviderEngine(t, map[string]string{"cheap/model": cheapModelEndpoints})
+	req := providerRequest
+	req.Denied = []string{"e/cheap"}
+
+	// Act
+	choice, err := engine.PickProvider(context.Background(), req)
+
+	// Assert
+	if err != nil || choice.Provider != "e/cheapest" {
+		t.Fatalf("choice=%+v, %v; want e/cheapest", choice, err)
+	}
+}
+
+func TestEnginePickProvider_whenDeniedChangesBetweenCalls_thenNextCallUsesTheNewList(t *testing.T) {
+	// Arrange
+	engine := newProviderEngine(t, map[string]string{"cheap/model": cheapModelEndpoints})
+	if _, err := engine.PickProvider(context.Background(), providerRequest); err != nil {
+		t.Fatalf("first call: %v", err)
+	}
+	req := providerRequest
+	req.Denied = []string{"e"}
+
+	// Act
+	choice, err := engine.PickProvider(context.Background(), req)
+
+	// Assert
+	if err != nil || choice.Provider != "d/mid" {
+		t.Fatalf("choice=%+v, %v; want d/mid", choice, err)
+	}
+}
+
+func TestEnginePickProvider_whenEveryProviderDenied_thenReturnsUnexpectedError(t *testing.T) {
+	// Arrange
+	engine := newProviderEngine(t, map[string]string{"cheap/model": cheapModelEndpoints})
+	req := providerRequest
+	req.Denied = []string{"a", "b", "c", "d", "e", "f"}
+
+	// Act
+	_, err := engine.PickProvider(context.Background(), req)
+
+	// Assert
+	var unexpected *model.UnexpectedError
+	if !errors.As(err, &unexpected) {
+		t.Fatalf("err=%v; want *model.UnexpectedError", err)
+	}
+}
+
+func TestEnginePickProvider_whenMaxPriceAboveFixedCaps_thenAllowsPricierEndpoint(t *testing.T) {
+	// Arrange
+	engine := newProviderEngine(t, map[string]string{"cheap/model": cheapModelEndpoints})
+	req := providerRequest
+	req.Denied = []string{"d", "e", "f"}
+	req.MaxPrice = &model.ProviderPriceCap{PromptUSDPerMillion: 20, CompletionUSDPerMillion: 20}
+
+	// Act
+	choice, err := engine.PickProvider(context.Background(), req)
+
+	// Assert
+	if err != nil || choice.Provider != "c/over-cap" {
+		t.Fatalf("choice=%+v, %v; want c/over-cap", choice, err)
+	}
+}
+
+func TestEnginePickProvider_whenMaxPriceBelowCheapest_thenPicksTheCheapestUnderIt(t *testing.T) {
+	// Arrange
+	engine := newProviderEngine(t, map[string]string{"cheap/model": cheapModelEndpoints})
+	req := providerRequest
+	req.MaxPrice = &model.ProviderPriceCap{PromptUSDPerMillion: 0.2, CompletionUSDPerMillion: 0.2}
+
+	// Act
+	choice, err := engine.PickProvider(context.Background(), req)
+
+	// Assert
+	if err != nil || choice.Provider != "f/request-fee" {
+		t.Fatalf("choice=%+v, %v; want f/request-fee", choice, err)
+	}
+}
+
+func TestEnginePickProvider_whenMaxPriceBelowEveryEndpoint_thenReturnsUnexpectedError(t *testing.T) {
+	// Arrange
+	engine := newProviderEngine(t, map[string]string{"cheap/model": cheapModelEndpoints})
+	req := providerRequest
+	req.MaxPrice = &model.ProviderPriceCap{PromptUSDPerMillion: 0.01, CompletionUSDPerMillion: 0.01}
+
+	// Act
+	_, err := engine.PickProvider(context.Background(), req)
+
+	// Assert
+	var unexpected *model.UnexpectedError
+	if !errors.As(err, &unexpected) {
+		t.Fatalf("err=%v; want *model.UnexpectedError", err)
+	}
+}
+
+func TestEnginePickProvider_whenDeniedHasEmptySlug_thenReturnsUnexpectedError(t *testing.T) {
+	// Arrange
+	engine := newProviderEngine(t, map[string]string{"cheap/model": cheapModelEndpoints})
+	req := providerRequest
+	req.Denied = []string{""}
+
+	// Act
+	_, err := engine.PickProvider(context.Background(), req)
+
+	// Assert
+	var unexpected *model.UnexpectedError
+	if !errors.As(err, &unexpected) {
+		t.Fatalf("err=%v; want *model.UnexpectedError", err)
+	}
+}
+
+func TestEnginePickProvider_whenMaxPriceCompletionZero_thenReturnsUnexpectedError(t *testing.T) {
+	// Arrange
+	engine := newProviderEngine(t, map[string]string{"cheap/model": cheapModelEndpoints})
+	req := providerRequest
+	req.MaxPrice = &model.ProviderPriceCap{PromptUSDPerMillion: 1}
+
+	// Act
+	_, err := engine.PickProvider(context.Background(), req)
+
+	// Assert
+	var unexpected *model.UnexpectedError
+	if !errors.As(err, &unexpected) {
+		t.Fatalf("err=%v; want *model.UnexpectedError", err)
+	}
+}

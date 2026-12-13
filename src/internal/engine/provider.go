@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/Darida/openrouterclient/src/internal/catalog"
 	"github.com/Darida/openrouterclient/src/internal/chat"
@@ -60,14 +61,21 @@ func (e *Engine) pickProvider(req model.ProviderRequest) (model.ProviderChoice, 
 	}, nil
 }
 
-// servableEndpoints keeps, step by step, the endpoints that support every
-// parameter a chat request sends, fit its tokens, and price within its caps,
-// and errors naming the first step that leaves none.
+// servableEndpoints keeps, step by step, the endpoints whose provider isn't
+// denied, that support every parameter a chat request sends, fit its tokens,
+// and price within req's caps, and errors naming the first step that leaves
+// none. It runs on every call, so req's settings never wait on the cache.
 func servableEndpoints(req model.ProviderRequest, endpoints []catalog.Endpoint) ([]pricedEndpoint, error) {
 	if len(endpoints) == 0 {
 		return nil, fmt.Errorf("engine: OpenRouter lists no endpoint for %q", req.Model)
 	}
-	supporting := slices.DeleteFunc(slices.Clone(endpoints), func(ep catalog.Endpoint) bool {
+	allowed := slices.DeleteFunc(slices.Clone(endpoints), func(ep catalog.Endpoint) bool {
+		return isDenied(ep.Tag, req.Denied)
+	})
+	if len(allowed) == 0 {
+		return nil, fmt.Errorf("engine: every endpoint of %q is from a denied provider %v", req.Model, req.Denied)
+	}
+	supporting := slices.DeleteFunc(allowed, func(ep catalog.Endpoint) bool {
 		return !supportsAll(ep, chat.RequiredParameters)
 	})
 	if len(supporting) == 0 {
@@ -77,18 +85,33 @@ func servableEndpoints(req model.ProviderRequest, endpoints []catalog.Endpoint) 
 	if len(fitting) == 0 {
 		return nil, fmt.Errorf("engine: no endpoint of %q has room for %d prompt + %d output tokens", req.Model, req.InputTokens, req.OutputTokens)
 	}
+	maxPrice := priceCap(req)
 	var capped []pricedEndpoint
 	for _, ep := range fitting {
 		price := cost.EndpointPrice(ep, req.InputTokens)
-		if price.Prompt*1e6 > chat.MaxPromptUSDPerMillion || price.Completion*1e6 > chat.MaxCompletionUSDPerMillion {
+		if price.Prompt*1e6 > maxPrice.PromptUSDPerMillion || price.Completion*1e6 > maxPrice.CompletionUSDPerMillion {
 			continue
 		}
 		capped = append(capped, pricedEndpoint{endpoint: ep, price: price, costUSD: cost.EndpointEstimate(price, req.InputTokens, req.OutputTokens)})
 	}
 	if len(capped) == 0 {
-		return nil, fmt.Errorf("engine: every endpoint of %q able to serve the request is priced above $%d / $%d per 1M prompt / completion tokens", req.Model, chat.MaxPromptUSDPerMillion, chat.MaxCompletionUSDPerMillion)
+		return nil, fmt.Errorf("engine: every endpoint of %q able to serve the request is priced above $%g / $%g per 1M prompt / completion tokens", req.Model, maxPrice.PromptUSDPerMillion, maxPrice.CompletionUSDPerMillion)
 	}
 	return capped, nil
+}
+
+// priceCap is req.MaxPrice when set, else the caps every chat request sends.
+func priceCap(req model.ProviderRequest) model.ProviderPriceCap {
+	if req.MaxPrice != nil {
+		return *req.MaxPrice
+	}
+	return model.ProviderPriceCap{PromptUSDPerMillion: chat.MaxPromptUSDPerMillion, CompletionUSDPerMillion: chat.MaxCompletionUSDPerMillion}
+}
+
+func isDenied(tag string, denied []string) bool {
+	return slices.ContainsFunc(denied, func(slug string) bool {
+		return tag == slug || strings.HasPrefix(tag, slug+"/")
+	})
 }
 
 func supportsAll(ep catalog.Endpoint, parameters []string) bool {

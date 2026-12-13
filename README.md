@@ -116,13 +116,22 @@ positive `InputTokens` and `OutputTokens`. It reads that model's endpoint
 listing (`/api/v1/models/{id}/endpoints`, cached in memory for an hour per
 model) and keeps the endpoints that:
 
-1. support every parameter a chat request sends (`structured_outputs`,
+1. aren't from a provider in the optional `Denied` list of provider slugs,
+   such as `makora`: an endpoint is skipped when its tag equals a slug or
+   starts with it plus `/`;
+2. support every parameter a chat request sends (`structured_outputs`,
    `response_format`, `max_tokens`), since requests require them;
-2. fit `InputTokens` + `OutputTokens` in their context length, and each
+3. fit `InputTokens` + `OutputTokens` in their context length, and each
    count within the endpoint's own prompt and completion limits, when set;
-3. charge no more than the chat price caps (Model selection, above).
+4. charge no more than the optional `MaxPrice`, in USD per 1M prompt and
+   completion tokens, or the chat price caps (Model selection, above) when
+   it isn't set. `MaxPrice` may be above those caps.
 
-Each step that leaves no endpoint is an error naming it. Of the rest it
+Each step that leaves no endpoint is an error naming it. Every step runs on
+each call, after the cached listing is read, so a change to `Denied` or
+`MaxPrice` applies to the next call without waiting for the cache to expire.
+An empty `Denied` entry, or a `MaxPrice` whose prompt or completion price
+isn't positive, is an invalid request. Of the rest it
 returns the single cheapest: prompt price × `InputTokens` + completion price
 × `OutputTokens` + any per-request fee, at list prices with every
 `min_prompt_tokens` override the prompt reaches applied in order, a later
