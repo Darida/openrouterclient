@@ -25,6 +25,37 @@ func (e *UnexpectedError) Error() string { return "openrouter: unexpected: " + e
 
 func (e *UnexpectedError) Unwrap() error { return e.Err }
 
+// NoProviderError means PickProvider found the model in OpenRouter's catalog
+// but none of its endpoints can serve the request: Step names the filter that
+// removed the last one. It is a fact about the model and the request, not a
+// failure of OpenRouter, so a caller may skip the model and go on.
+type NoProviderError struct {
+	Model string
+	Step  ProviderStep
+	// What the step required, for the message.
+	Reason string
+}
+
+func (e *NoProviderError) Error() string {
+	return fmt.Sprintf("openrouter: no provider for %q (%s): %s", e.Model, e.Step, e.Reason)
+}
+
+// ProviderStep is a PickProvider filter, in the order they run.
+type ProviderStep string
+
+const (
+	// OpenRouter lists no endpoint for the model.
+	ProviderStepNoneListed ProviderStep = "none_listed"
+	// Every endpoint is from a provider in ProviderRequest.Denied.
+	ProviderStepDenied ProviderStep = "denied"
+	// No endpoint supports every parameter a chat request sends.
+	ProviderStepUnsupported ProviderStep = "unsupported"
+	// No endpoint has room for the request's prompt and output tokens.
+	ProviderStepNoRoom ProviderStep = "no_room"
+	// Every endpoint left is priced above the cap in force.
+	ProviderStepPriceCap ProviderStep = "price_cap"
+)
+
 type FailedAttempt struct {
 	Outcome AttemptOutcome
 	// Empty only when OpenRouter never accepted the request, so there is no
