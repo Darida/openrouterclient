@@ -57,6 +57,14 @@ func (c *Catalog) Endpoints(modelID string) ([]Endpoint, error) {
 	return endpoints, nil
 }
 
+// ForgetEndpoints drops modelID's cached endpoints, so the next Endpoints
+// fetches them again.
+func (c *Catalog) ForgetEndpoints(modelID string) {
+	c.endpoints.mu.Lock()
+	defer c.endpoints.mu.Unlock()
+	delete(c.endpoints.entries, modelID)
+}
+
 func (c *Catalog) parseEndpoints(modelID string, body []byte) ([]Endpoint, error) {
 	var parsed struct {
 		Data *struct {

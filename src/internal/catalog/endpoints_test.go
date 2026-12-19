@@ -70,6 +70,25 @@ func TestCatalogEndpoints_whenAskedTwice_thenFetchesOnce(t *testing.T) {
 	}
 }
 
+func TestCatalogForgetEndpoints_whenForgotten_thenFetchesAgain(t *testing.T) {
+	// Arrange
+	c, fetches := newEndpointsCatalog(t, endpointsBody)
+	if _, err := c.Endpoints("meta-llama/llama-3.3-70b-instruct"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	c.ForgetEndpoints("meta-llama/llama-3.3-70b-instruct")
+	if _, err := c.Endpoints("meta-llama/llama-3.3-70b-instruct"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Assert
+	if fetches.Load() != 2 {
+		t.Fatalf("fetches=%d; want 2", fetches.Load())
+	}
+}
+
 func TestCatalogEndpoints_whenTagMissing_thenErrors(t *testing.T) {
 	// Arrange
 	c, _ := newEndpointsCatalog(t, `{"data":{"endpoints":[{"context_length":1000,"pricing":{"prompt":"0","completion":"0"}}]}}`)

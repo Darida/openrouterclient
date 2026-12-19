@@ -25,6 +25,12 @@ func (e *Engine) PickProvider(ctx context.Context, req model.ProviderRequest) (m
 	return choice, publicError(ctx, nil, err)
 }
 
+// ForgetEndpoints drops modelID's cached endpoint listing, so the next
+// PickProvider of it reads the listing again.
+func (e *Engine) ForgetEndpoints(modelID string) {
+	e.catalog.ForgetEndpoints(modelID)
+}
+
 type pricedEndpoint struct {
 	endpoint catalog.Endpoint
 	price    catalog.Price

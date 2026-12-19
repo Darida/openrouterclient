@@ -114,7 +114,7 @@ endpoint with its own prices and limits. `Client.PickProvider` takes a
 `ProviderRequest`: an exact structured-output model ID from the catalog and
 positive `InputTokens` and `OutputTokens`. It reads that model's endpoint
 listing (`/api/v1/models/{id}/endpoints`, cached in memory for an hour per
-model) and keeps the endpoints that:
+model, or until `Client.ForgetEndpoints` drops it) and keeps the endpoints that:
 
 1. aren't from a provider in the optional `Denied` list of provider slugs,
    such as `makora`: an endpoint is skipped when its tag equals a slug or

@@ -41,6 +41,10 @@ type Client interface {
 	// *model.NoProviderError naming the step that left none; any other
 	// failure is a *model.UnexpectedError or ctx's error.
 	PickProvider(ctx context.Context, req model.ProviderRequest) (model.ProviderChoice, error)
+	// ForgetEndpoints drops modelID's cached endpoint listing, so the next
+	// PickProvider of it reads the listing again, as when a picked provider
+	// has left it.
+	ForgetEndpoints(modelID string)
 	// Rate records a manual high/medium/low rating of a generation's or a
 	// review's GenerationID in history. Rating a review low also clears the
 	// automatic rating that review gave. It errors for any other quality, an
